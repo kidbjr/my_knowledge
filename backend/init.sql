@@ -1,0 +1,2 @@
+-- MySQL init script, runs automatically on first container start
+-- Database my_knowledge is already created via MYSQL_DATABASE env var

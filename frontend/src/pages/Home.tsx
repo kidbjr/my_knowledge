@@ -1,0 +1,152 @@
+import { useEffect, useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../stores/auth";
+import { listKBs, deleteKB } from "../api/knowledgeBase";
+import { searchGlobal } from "../api/search";
+import type { KnowledgeBase, SearchResultItem } from "../types";
+import KBCard from "../components/KBCard";
+import SearchBar from "../components/SearchBar";
+import SearchResults from "../components/SearchResults";
+
+export default function Home() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const [kbs, setKbs] = useState<KnowledgeBase[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+
+  // 向量检索
+  const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchQueryText, setSearchQueryText] = useState("");
+
+  const fetchKBs = useCallback(async (searchTerm?: string) => {
+    setLoading(true);
+    try {
+      const data = await listKBs({ search: searchTerm || undefined });
+      setKbs(data.items);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchKBs();
+  }, [fetchKBs]);
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSearch(searchInput);
+    fetchKBs(searchInput);
+  };
+
+  const handleDelete = async (kb: KnowledgeBase) => {
+    if (!confirm(`确定要删除知识库"${kb.name}"吗？此操作不可撤销。`)) return;
+    await deleteKB(kb.id);
+    fetchKBs(search);
+  };
+
+  const handleVectorSearch = async (query: string, mode: "semantic" | "keyword" | "hybrid") => {
+    setSearchQueryText(query);
+    setSearchLoading(true);
+    setSearchResults(null);
+    try {
+      const res = await searchGlobal(query, undefined, mode);
+      setSearchResults(res.items);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  return (
+    <div className="home-container">
+      <header className="home-header">
+        <h1>MyKnowledge</h1>
+        <div className="home-header-right">
+          <button
+            className="btn-primary"
+            onClick={() => navigate("/kb/create")}
+          >
+            + 新建知识库
+          </button>
+          <button className="btn-logout" onClick={logout}>
+            退出登录
+          </button>
+        </div>
+      </header>
+
+      <div className="home-toolbar">
+        <SearchBar
+          onSearch={handleVectorSearch}
+          placeholder="输入问题，跨知识库检索..."
+          loading={searchLoading}
+        />
+      </div>
+
+      <main className="home-main">
+        {searchResults !== null ? (
+          <>
+            <div className="home-toolbar" style={{ paddingBottom: 0 }}>
+              <button
+                className="btn-back"
+                onClick={() => {
+                  setSearchResults(null);
+                  setSearchQueryText("");
+                }}
+              >
+                &larr; 返回知识库列表
+              </button>
+            </div>
+            <SearchResults
+              items={searchResults}
+              query={searchQueryText}
+              loading={searchLoading}
+              showKbName
+            />
+          </>
+        ) : (
+          <>
+            <form className="search-bar" onSubmit={handleSearch} style={{ marginBottom: 20 }}>
+              <input
+                type="text"
+                placeholder="搜索知识库..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+              <button type="submit">搜索</button>
+            </form>
+
+            {loading ? (
+              <p className="home-empty">加载中...</p>
+            ) : kbs.length === 0 ? (
+              <div className="home-empty">
+                <p>暂无知识库</p>
+                <button
+                  className="btn-primary"
+                  onClick={() => navigate("/kb/create")}
+                >
+                  创建第一个知识库
+                </button>
+              </div>
+            ) : (
+              <div className="kb-grid">
+                {kbs.map((kb) => (
+                  <KBCard
+                    key={kb.id}
+                    kb={kb}
+                    onClick={(kb) => navigate(`/kb/${kb.id}`)}
+                    onEdit={(kb) => navigate(`/kb/${kb.id}/edit`)}
+                    onDelete={handleDelete}
+                  />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

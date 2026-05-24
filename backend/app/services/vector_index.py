@@ -1,0 +1,196 @@
+import logging
+import uuid
+
+import weaviate
+from weaviate.collections.classes.grpc import HybridFusion, MetadataQuery
+
+from app.embeddings import get_embedding
+from app.models.qa_pair import QAPair
+from app.utils.tokenizer import tokenize
+from app.weaviate import get_weaviate_client
+
+logger = logging.getLogger("myknowledge.vector_index")
+
+COLLECTION_NAME = "KBEntry"
+
+
+def _get_collection():
+    client = get_weaviate_client()
+    return client.collections.get(COLLECTION_NAME)
+
+
+def index_qa_pair(qa_pair: QAPair) -> str | None:
+    """向量化问答对并写入 Weaviate，返回 Weaviate UUID 或 None"""
+    try:
+        # 原始文本用于 embedding
+        original_text = f"{qa_pair.question}\n{qa_pair.answer}"
+        vector = get_embedding(original_text)
+
+        # 分词文本存入独立字段，专用于 BM25 关键字检索
+        search_text = tokenize(original_text)
+        entry_uuid = uuid.uuid4()
+
+        collection = _get_collection()
+        collection.data.insert(
+            uuid=entry_uuid,
+            properties={
+                "kb_id": uuid.UUID(qa_pair.kb_id),
+                "qa_pair_id": uuid.UUID(qa_pair.id),
+                "type": "qa",
+                "content": original_text,
+                "question": qa_pair.question,
+                "answer": qa_pair.answer,
+                "search_text": search_text,
+                "tags": qa_pair.tags or "",
+                "category": qa_pair.category or "",
+            },
+            vector=vector,
+        )
+        weaviate_id = str(entry_uuid)
+        logger.info(f"已索引问答对 {qa_pair.id} → Weaviate {weaviate_id}")
+        return weaviate_id
+    except Exception:
+        logger.exception(f"索引问答对 {qa_pair.id} 失败")
+        return None
+
+
+def delete_qa_vector(weaviate_uuid: str) -> bool:
+    """从 Weaviate 删除指定向量"""
+    try:
+        collection = _get_collection()
+        collection.data.delete_by_id(uuid.UUID(weaviate_uuid))
+        logger.info(f"已从 Weaviate 删除 {weaviate_uuid}")
+        return True
+    except Exception:
+        logger.exception(f"删除 Weaviate 向量 {weaviate_uuid} 失败")
+        return False
+
+
+def search_in_kb(
+    kb_id: str,
+    query: str,
+    mode: str = "hybrid",
+    top_k: int = 10,
+) -> list[dict]:
+    """在指定知识库内检索"""
+    collection = _get_collection()
+    kb_filter = weaviate.classes.query.Filter.by_property("kb_id").equal(uuid.UUID(kb_id))
+
+    if mode == "keyword":
+        return _keyword_search(collection, query, top_k, kb_filter)
+    elif mode == "semantic":
+        return _semantic_search(collection, query, top_k, kb_filter)
+    else:  # hybrid
+        return _hybrid_search(collection, query, top_k, kb_filter)
+
+
+def search_all(
+    query: str,
+    kb_ids: list[str] | None = None,
+    mode: str = "hybrid",
+    top_k: int = 10,
+) -> list[dict]:
+    """跨知识库检索"""
+    collection = _get_collection()
+
+    filters = None
+    if kb_ids:
+        kb_uuids = [uuid.UUID(kid) for kid in kb_ids]
+        filters = weaviate.classes.query.Filter.by_property("kb_id").contains_any(kb_uuids)
+
+    if mode == "keyword":
+        return _keyword_search(collection, query, top_k, filters)
+    elif mode == "semantic":
+        return _semantic_search(collection, query, top_k, filters)
+    else:  # hybrid
+        return _hybrid_search(collection, query, top_k, filters)
+
+
+def _semantic_search(
+    collection,
+    query: str,
+    top_k: int,
+    filters,
+) -> list[dict]:
+    """语义检索：先生成查询向量，再 nearVector 搜索"""
+    try:
+        query_vector = get_embedding(query)
+    except Exception:
+        logger.exception("生成查询向量失败")
+        return []
+
+    response = collection.query.near_vector(
+        near_vector=query_vector,
+        limit=top_k,
+        filters=filters,
+        return_metadata=MetadataQuery(distance=True),
+    )
+    return _format_results(response.objects, "semantic")
+
+
+def _keyword_search(
+    collection,
+    query: str,
+    top_k: int,
+    filters,
+) -> list[dict]:
+    """关键字检索：BM25（查询词经 jieba 分词后检索 search_text 字段）"""
+    tokenized_query = tokenize(query)
+    response = collection.query.bm25(
+        query=tokenized_query,
+        query_properties=["search_text"],
+        limit=top_k,
+        filters=filters,
+        return_metadata=MetadataQuery(score=True),
+    )
+    return _format_results(response.objects, "keyword")
+
+
+def _hybrid_search(
+    collection,
+    query: str,
+    top_k: int,
+    filters,
+) -> list[dict]:
+    """混合检索：语义 + 关键字融合（关键字部分经 jieba 分词检索 search_text）"""
+    try:
+        query_vector = get_embedding(query)
+    except Exception:
+        logger.exception("生成查询向量失败，回退到关键字检索")
+        return _keyword_search(collection, query, top_k, filters)
+
+    tokenized_query = tokenize(query)
+    response = collection.query.hybrid(
+        query=tokenized_query,
+        vector=query_vector,
+        alpha=0.5,
+        limit=top_k,
+        filters=filters,
+        fusion_type=HybridFusion.RELATIVE_SCORE,
+        query_properties=["search_text"],
+        return_metadata=MetadataQuery(score=True),
+    )
+    return _format_results(response.objects, "hybrid")
+
+
+def _format_results(objects, match_type: str) -> list[dict]:
+    results: list[dict] = []
+    for obj in objects:
+        props = obj.properties
+        score = 0.0
+        if hasattr(obj.metadata, "distance") and obj.metadata.distance is not None:
+            score = round(1 - obj.metadata.distance, 4)
+        elif hasattr(obj.metadata, "score") and obj.metadata.score is not None:
+            score = round(obj.metadata.score, 4)
+
+        results.append({
+            "qa_pair_id": str(props.get("qa_pair_id", "")),
+            "kb_id": str(props.get("kb_id", "")),
+            "question": props.get("question", ""),
+            "answer": props.get("answer", ""),
+            "tags": props.get("tags") or None,
+            "category": props.get("category") or None,
+            "score": score,
+            "match_type": match_type,
+        })
+    return results
