@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, Text, DateTime, ForeignKey, func
+from sqlalchemy import Index, String, Text, DateTime, ForeignKey, func
 from sqlalchemy.dialects.mysql import CHAR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,6 +10,11 @@ from app.core.database import Base
 
 class QAPair(Base):
     __tablename__ = "qa_pair"
+    __table_args__ = (
+        Index("idx_qa_pair_kb_id", "kb_id"),
+        Index("idx_qa_pair_category", "category"),
+        Index("idx_qa_pair_updated_at", "updated_at"),
+    )
 
     id: Mapped[str] = mapped_column(
         CHAR(36), primary_key=True, default=lambda: str(uuid.uuid4())

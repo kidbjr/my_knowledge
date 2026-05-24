@@ -4,6 +4,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import NotFoundError
 from app.models.qa_pair import QAPair
 from app.models.knowledge_base import KnowledgeBase
 from app.schemas.qa_pair import QAPairCreate, QAPairUpdate
@@ -38,6 +39,15 @@ def list_qa_pairs(
 
 def get_qa(db: Session, qa_id: str) -> QAPair | None:
     return db.query(QAPair).filter(QAPair.id == qa_id).first()
+
+
+def get_qa_or_404(db: Session, qa_id: str, *, kb_id: str | None = None) -> QAPair:
+    qa = get_qa(db, qa_id)
+    if not qa:
+        raise NotFoundError("问答对不存在")
+    if kb_id is not None and qa.kb_id != kb_id:
+        raise NotFoundError("问答对不存在")
+    return qa
 
 
 def create_qa(db: Session, kb_id: str, data: QAPairCreate) -> QAPair:

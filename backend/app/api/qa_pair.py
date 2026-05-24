@@ -42,9 +42,7 @@ async def create_qa(
 
 @router.get("/kb/{kb_id}/qa-pairs/{qa_id}", dependencies=[_require_auth])
 async def get_qa(kb_id: str, qa_id: str, db: Session = Depends(get_db)):
-    qa = qa_service.get_qa(db, qa_id)
-    if not qa or qa.kb_id != kb_id:
-        raise HTTPException(status_code=404, detail="问答对不存在")
+    qa = qa_service.get_qa_or_404(db, qa_id, kb_id=kb_id)
     return api_response(data=QAPairOut.model_validate(qa).model_dump(mode="json"))
 
 
@@ -55,18 +53,14 @@ async def update_qa(
     body: QAPairUpdate,
     db: Session = Depends(get_db),
 ):
-    qa = qa_service.get_qa(db, qa_id)
-    if not qa or qa.kb_id != kb_id:
-        raise HTTPException(status_code=404, detail="问答对不存在")
+    qa = qa_service.get_qa_or_404(db, qa_id, kb_id=kb_id)
     qa = qa_service.update_qa(db, qa, body)
     return api_response(data=QAPairOut.model_validate(qa).model_dump(mode="json"))
 
 
 @router.delete("/kb/{kb_id}/qa-pairs/{qa_id}", dependencies=[_require_auth])
 async def delete_qa(kb_id: str, qa_id: str, db: Session = Depends(get_db)):
-    qa = qa_service.get_qa(db, qa_id)
-    if not qa or qa.kb_id != kb_id:
-        raise HTTPException(status_code=404, detail="问答对不存在")
+    qa = qa_service.get_qa_or_404(db, qa_id, kb_id=kb_id)
     qa_service.delete_qa(db, qa)
     return api_response(message="删除成功")
 

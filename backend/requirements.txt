@@ -12,3 +12,9 @@ httpx==0.28.1
 weaviate-client>=4.6
 llama-index-embeddings-dashscope>=0.1
 jieba>=0.42
+tenacity>=9.0
+
+# testing
+pytest>=8.0
+pytest-cov>=6.0
+pytest-mock>=3.14

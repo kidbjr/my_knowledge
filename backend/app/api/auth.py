@@ -21,4 +21,4 @@ async def login(body: LoginRequest):
 @router.post("/logout")
 async def logout():
     # 一期无状态，前端直接丢弃 token 即可
-    return {"message": "ok"}
+    return api_response(message="ok")

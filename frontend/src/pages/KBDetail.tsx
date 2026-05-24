@@ -8,6 +8,7 @@ import {
   deleteQAPair,
 } from "../api/qaPair";
 import type { KnowledgeBase, QAPair, QAPairCreate, SearchResultItem } from "../types";
+import { highlight } from "../utils/highlight";
 import QAPairForm from "../components/QAPairForm";
 import BatchImport from "../components/BatchImport";
 import SearchBar from "../components/SearchBar";
@@ -310,11 +311,11 @@ export default function KBDetail() {
                       <div className="qa-item-body">
                         <div className="qa-item-q">
                           <span className="qa-label">Q</span>
-                          <span>{qa.question}</span>
+                          <span>{searchQuery ? highlight(qa.question, searchQuery) : qa.question}</span>
                         </div>
                         <div className="qa-item-a">
                           <span className="qa-label qa-label-a">A</span>
-                          <span>{qa.answer}</span>
+                          <span>{searchQuery ? highlight(qa.answer, searchQuery) : qa.answer}</span>
                         </div>
                         {(qa.category || qa.tags) && (
                           <div className="qa-item-meta">

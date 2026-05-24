@@ -54,6 +54,61 @@ def index_qa_pair(qa_pair: QAPair) -> str | None:
         return None
 
 
+def index_qa_pairs_batch(qa_pairs: list[QAPair]) -> list[str | None]:
+    """批量向量化问答对并写入 Weaviate，返回 Weaviate UUID 列表"""
+    if not qa_pairs:
+        return []
+
+    try:
+        # 批量获取 embeddings
+        texts = [f"{qa.question}\n{qa.answer}" for qa in qa_pairs]
+        vectors = [get_embedding(t) for t in texts]
+    except Exception:
+        logger.exception("批量获取 embedding 失败")
+        return [None] * len(qa_pairs)
+
+    collection = _get_collection()
+    results: list[str | None] = []
+    uuids = [uuid.uuid4() for _ in qa_pairs]
+
+    objects_to_insert: list[dict] = []
+    for i, qa in enumerate(qa_pairs):
+        search_text = tokenize(texts[i])
+        entry_uuid = uuids[i]
+        results.append(str(entry_uuid))
+        objects_to_insert.append({
+            "uuid": entry_uuid,
+            "properties": {
+                "kb_id": uuid.UUID(qa.kb_id),
+                "qa_pair_id": uuid.UUID(qa.id),
+                "type": "qa",
+                "content": texts[i],
+                "question": qa.question,
+                "answer": qa.answer,
+                "search_text": search_text,
+                "tags": qa.tags or "",
+                "category": qa.category or "",
+            },
+            "vector": vectors[i],
+        })
+
+    try:
+        collection.data.insert_many(objects_to_insert)
+        logger.info(f"批量索引 {len(qa_pairs)} 条问答对完成")
+    except Exception:
+        logger.exception("批量写入 Weaviate 失败，尝试逐条写入")
+        results = []
+        for obj in objects_to_insert:
+            try:
+                collection.data.insert(**obj)
+                results.append(str(obj["uuid"]))
+            except Exception:
+                logger.exception(f"逐条写入失败: {obj['properties']['qa_pair_id']}")
+                results.append(None)
+
+    return results
+
+
 def delete_qa_vector(weaviate_uuid: str) -> bool:
     """从 Weaviate 删除指定向量"""
     try:

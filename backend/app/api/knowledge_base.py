@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -51,9 +51,7 @@ async def create_kb(
 
 @router.get("/{kb_id}", dependencies=[_require_auth])
 async def get_kb(kb_id: str, db: Session = Depends(get_db)):
-    kb = kb_service.get_kb(db, kb_id)
-    if not kb:
-        raise HTTPException(status_code=404, detail="知识库不存在")
+    kb = kb_service.get_kb_or_404(db, kb_id)
     return api_response(data=_to_out(kb))
 
 
@@ -63,43 +61,41 @@ async def update_kb(
     body: KnowledgeBaseUpdate,
     db: Session = Depends(get_db),
 ):
-    kb = kb_service.get_kb(db, kb_id)
-    if not kb:
-        raise HTTPException(status_code=404, detail="知识库不存在")
+    kb = kb_service.get_kb_or_404(db, kb_id)
     kb = kb_service.update_kb(db, kb, body)
     return api_response(data=_to_out(kb))
 
 
 @router.delete("/{kb_id}", dependencies=[_require_auth])
 async def delete_kb(kb_id: str, db: Session = Depends(get_db)):
-    kb = kb_service.get_kb(db, kb_id)
-    if not kb:
-        raise HTTPException(status_code=404, detail="知识库不存在")
+    kb = kb_service.get_kb_or_404(db, kb_id)
     kb_service.delete_kb(db, kb)
     return api_response(message="删除成功")
 
 
 @router.post("/{kb_id}/reindex", dependencies=[_require_auth])
 async def reindex_kb(kb_id: str, db: Session = Depends(get_db)):
-    kb = kb_service.get_kb(db, kb_id)
-    if not kb:
-        raise HTTPException(status_code=404, detail="知识库不存在")
+    kb = kb_service.get_kb_or_404(db, kb_id)
 
     qa_pairs = db.query(QAPair).filter(QAPair.kb_id == kb_id).all()
 
+    if not qa_pairs:
+        return api_response(data={"indexed": 0, "errors": 0, "total": 0})
+
+    # 先删除旧向量
+    for qa in qa_pairs:
+        if qa.embedding_id:
+            vi.delete_qa_vector(qa.embedding_id)
+
+    # 批量索引
+    weaviate_ids = vi.index_qa_pairs_batch(qa_pairs)
     indexed = 0
     errors = 0
-    for qa in qa_pairs:
-        try:
-            if qa.embedding_id:
-                vi.delete_qa_vector(qa.embedding_id)
-            weaviate_id = vi.index_qa_pair(qa)
-            if weaviate_id:
-                qa.embedding_id = weaviate_id
-                indexed += 1
-            else:
-                errors += 1
-        except Exception:
+    for qa, wid in zip(qa_pairs, weaviate_ids):
+        if wid:
+            qa.embedding_id = wid
+            indexed += 1
+        else:
             errors += 1
 
     db.commit()

@@ -1,23 +1,11 @@
 import type { SearchResultItem } from "../types";
+import { highlight } from "../utils/highlight";
 
 interface Props {
   items: SearchResultItem[];
   query: string;
   loading?: boolean;
   showKbName?: boolean; // global search shows KB name grouping
-}
-
-function highlight(text: string, query: string) {
-  if (!query.trim()) return text;
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
-  return parts.map((part, i) =>
-    part.toLowerCase() === query.toLowerCase() ? (
-      <mark key={i} className="search-highlight">{part}</mark>
-    ) : (
-      part
-    )
-  );
 }
 
 function truncate(text: string, maxLen: number): string {

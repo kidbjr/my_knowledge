@@ -15,30 +15,41 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pageSize = 12;
 
   // 向量检索
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchQueryText, setSearchQueryText] = useState("");
 
-  const fetchKBs = useCallback(async (searchTerm?: string) => {
+  const fetchKBs = useCallback(async (searchTerm?: string, p?: number) => {
     setLoading(true);
+    const currentPage = p ?? page;
     try {
-      const data = await listKBs({ search: searchTerm || undefined });
+      const data = await listKBs({
+        search: searchTerm || undefined,
+        skip: (currentPage - 1) * pageSize,
+        limit: pageSize,
+      });
       setKbs(data.items);
+      setTotal(data.total);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     fetchKBs();
-  }, [fetchKBs]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setSearch(searchInput);
-    fetchKBs(searchInput);
+    setPage(1);
+    fetchKBs(searchInput, 1);
   };
 
   const handleDelete = async (kb: KnowledgeBase) => {
@@ -132,17 +143,37 @@ export default function Home() {
                 </button>
               </div>
             ) : (
-              <div className="kb-grid">
-                {kbs.map((kb) => (
-                  <KBCard
-                    key={kb.id}
-                    kb={kb}
-                    onClick={(kb) => navigate(`/kb/${kb.id}`)}
-                    onEdit={(kb) => navigate(`/kb/${kb.id}/edit`)}
-                    onDelete={handleDelete}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="kb-grid">
+                  {kbs.map((kb) => (
+                    <KBCard
+                      key={kb.id}
+                      kb={kb}
+                      onClick={(kb) => navigate(`/kb/${kb.id}`)}
+                      onEdit={(kb) => navigate(`/kb/${kb.id}/edit`)}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </div>
+
+                {total > pageSize && (
+                  <div className="pagination">
+                    <button
+                      disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}
+                    >
+                      上一页
+                    </button>
+                    <span>{page} / {Math.ceil(total / pageSize)}</span>
+                    <button
+                      disabled={page >= Math.ceil(total / pageSize)}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      下一页
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}
