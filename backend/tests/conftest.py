@@ -121,3 +121,58 @@ def create_test_qa(db: Session, kb_id: str, **kwargs):
     db.commit()
     db.refresh(qa)
     return qa
+
+
+def create_test_user(
+    db: Session, email: str = "user@test.com", display_name: str = "TestUser",
+    password: str = "123456", role: str = "member", status: str = "active",
+) -> "User":
+    from app.core.security import hash_password
+    from app.models.user import User
+    user = User(
+        id=str(uuid.uuid4()),
+        email=email,
+        display_name=display_name,
+        role=role,
+        status=status,
+        hashed_password=hash_password(password),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def create_test_document(db: Session, kb_id: str, **kwargs) -> "Document":
+    from app.models.document import Document
+    doc = Document(
+        id=kwargs.get("id", str(uuid.uuid4())),
+        kb_id=kb_id,
+        title=kwargs.get("title", "测试文档"),
+        file_name=kwargs.get("file_name", "test.txt"),
+        file_type=kwargs.get("file_type", "txt"),
+        file_size=kwargs.get("file_size", 100),
+        file_path=kwargs.get("file_path", "/tmp/test.txt"),
+        content=kwargs.get("content", "测试内容"),
+        status=kwargs.get("status", "ready"),
+        chunk_count=kwargs.get("chunk_count", 0),
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+    return doc
+
+
+def create_test_chunk(db: Session, document_id: str, **kwargs) -> "DocumentChunk":
+    from app.models.document_chunk import DocumentChunk
+    chunk = DocumentChunk(
+        id=kwargs.get("id", str(uuid.uuid4())),
+        document_id=document_id,
+        chunk_index=kwargs.get("chunk_index", 0),
+        content=kwargs.get("content", "分块内容"),
+        token_count=kwargs.get("token_count", 4),
+    )
+    db.add(chunk)
+    db.commit()
+    db.refresh(chunk)
+    return chunk
