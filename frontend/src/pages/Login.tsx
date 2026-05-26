@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../stores/auth";
 import { login as loginApi } from "../api/auth";
+import { getMe } from "../api/user";
 
 export default function Login() {
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -21,11 +22,14 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const { access_token } = await loginApi({ username, password });
-      login(access_token);
+      const resp = await loginApi({ email, password });
+      localStorage.setItem("access_token", resp.access_token);
+      const user = await getMe();
+      login(resp.access_token, user);
       navigate(from, { replace: true });
-    } catch {
-      setError("用户名或密码错误");
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setError(detail || "邮箱或密码错误");
     } finally {
       setLoading(false);
     }
@@ -39,14 +43,14 @@ export default function Login() {
 
         {error && <div className="login-error">{error}</div>}
 
-        <label htmlFor="username">用户名</label>
+        <label htmlFor="email">邮箱</label>
         <input
-          id="username"
-          type="text"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="admin"
-          autoComplete="username"
+          id="email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="admin@example.com"
+          autoComplete="email"
           required
         />
 
@@ -56,7 +60,7 @@ export default function Login() {
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="1234"
+          placeholder="请输入密码"
           autoComplete="current-password"
           required
         />
@@ -64,6 +68,10 @@ export default function Login() {
         <button type="submit" disabled={loading}>
           {loading ? "登录中..." : "登录"}
         </button>
+
+        <p className="login-footer">
+          还没有账号？<Link to="/register">立即注册</Link>
+        </p>
       </form>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../stores/auth";
 import { listKBs, deleteKB } from "../api/knowledgeBase";
@@ -9,7 +9,7 @@ import SearchBar from "../components/SearchBar";
 import SearchResults from "../components/SearchResults";
 
 export default function Home() {
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [kbs, setKbs] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,6 +23,8 @@ export default function Home() {
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchQueryText, setSearchQueryText] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const fetchKBs = useCallback(async (searchTerm?: string, p?: number) => {
     setLoading(true);
@@ -44,6 +46,17 @@ export default function Home() {
     fetchKBs();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
+
+  // Close menu on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,9 +96,33 @@ export default function Home() {
           >
             + 新建知识库
           </button>
-          <button className="btn-logout" onClick={logout}>
-            退出登录
-          </button>
+          <div className="user-menu" ref={menuRef}>
+            <button
+              className="user-menu-trigger"
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              <span className="user-avatar-sm">
+                {user?.display_name?.charAt(0).toUpperCase() || "U"}
+              </span>
+              {user?.display_name || "用户"}
+            </button>
+            {menuOpen && (
+              <div className="user-menu-dropdown">
+                <button onClick={() => { navigate("/profile"); setMenuOpen(false); }}>
+                  个人中心
+                </button>
+                {user?.role === "admin" && (
+                  <button onClick={() => { navigate("/admin"); setMenuOpen(false); }}>
+                    系统设置
+                  </button>
+                )}
+                <hr />
+                <button onClick={() => { logout(); navigate("/login"); }}>
+                  退出登录
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

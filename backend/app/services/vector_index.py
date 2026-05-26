@@ -6,6 +6,7 @@ from weaviate.collections.classes.grpc import HybridFusion, MetadataQuery
 
 from app.embeddings import get_embedding
 from app.models.qa_pair import QAPair
+from app.services.document_index import search_document_chunks
 from app.utils.tokenizer import tokenize
 from app.weaviate import get_weaviate_client
 
@@ -92,19 +93,18 @@ def index_qa_pairs_batch(qa_pairs: list[QAPair]) -> list[str | None]:
             "vector": vectors[i],
         })
 
-    try:
-        collection.data.insert_many(objects_to_insert)
-        logger.info(f"批量索引 {len(qa_pairs)} 条问答对完成")
-    except Exception:
-        logger.exception("批量写入 Weaviate 失败，尝试逐条写入")
-        results = []
-        for obj in objects_to_insert:
-            try:
-                collection.data.insert(**obj)
-                results.append(str(obj["uuid"]))
-            except Exception:
-                logger.exception(f"逐条写入失败: {obj['properties']['qa_pair_id']}")
-                results.append(None)
+    for obj in objects_to_insert:
+        try:
+            collection.data.insert(
+                uuid=obj["uuid"],
+                properties=obj["properties"],
+                vector=obj["vector"],
+            )
+        except Exception:
+            logger.exception(f"写入 QA 向量失败: {obj['properties']['qa_pair_id']}")
+            results[-1] = None
+
+    logger.info(f"索引 {len(qa_pairs)} 条问答对完成")
 
     return results
 
@@ -127,16 +127,26 @@ def search_in_kb(
     mode: str = "hybrid",
     top_k: int = 10,
 ) -> list[dict]:
-    """在指定知识库内检索"""
+    """在指定知识库内检索（QA + 文档块统一返回）"""
+    # QA search
     collection = _get_collection()
     kb_filter = weaviate.classes.query.Filter.by_property("kb_id").equal(uuid.UUID(kb_id))
 
     if mode == "keyword":
-        return _keyword_search(collection, query, top_k, kb_filter)
+        qa_results = _keyword_search(collection, query, top_k, kb_filter)
     elif mode == "semantic":
-        return _semantic_search(collection, query, top_k, kb_filter)
-    else:  # hybrid
-        return _hybrid_search(collection, query, top_k, kb_filter)
+        qa_results = _semantic_search(collection, query, top_k, kb_filter)
+    else:
+        qa_results = _hybrid_search(collection, query, top_k, kb_filter)
+
+    # Document chunk search
+    try:
+        doc_results = search_document_chunks(kb_id, query, mode=mode, top_k=top_k)
+    except Exception:
+        logger.warning("DocumentChunk 搜索失败，仅返回 QA 结果")
+        doc_results = []
+
+    return _merge_results(qa_results, doc_results, top_k)
 
 
 def search_all(
@@ -145,7 +155,8 @@ def search_all(
     mode: str = "hybrid",
     top_k: int = 10,
 ) -> list[dict]:
-    """跨知识库检索"""
+    """跨知识库检索（QA + 文档块统一返回）"""
+    # QA search
     collection = _get_collection()
 
     filters = None
@@ -154,11 +165,121 @@ def search_all(
         filters = weaviate.classes.query.Filter.by_property("kb_id").contains_any(kb_uuids)
 
     if mode == "keyword":
-        return _keyword_search(collection, query, top_k, filters)
+        qa_results = _keyword_search(collection, query, top_k, filters)
     elif mode == "semantic":
-        return _semantic_search(collection, query, top_k, filters)
-    else:  # hybrid
-        return _hybrid_search(collection, query, top_k, filters)
+        qa_results = _semantic_search(collection, query, top_k, filters)
+    else:
+        qa_results = _hybrid_search(collection, query, top_k, filters)
+
+    # Document chunk search
+    try:
+        doc_results = _search_document_chunks_global(query, kb_ids, mode, top_k)
+    except Exception:
+        logger.warning("DocumentChunk 全局搜索失败，仅返回 QA 结果")
+        doc_results = []
+
+    return _merge_results(qa_results, doc_results, top_k)
+
+
+def _search_document_chunks_global(
+    query: str,
+    kb_ids: list[str] | None,
+    mode: str,
+    top_k: int,
+) -> list[dict]:
+    """跨知识库搜索文档块。如果指定了 kb_ids，逐个知识库搜索再合并。"""
+    if kb_ids:
+        all_results: list[dict] = []
+        for kid in kb_ids:
+            try:
+                all_results.extend(search_document_chunks(kid, query, mode=mode, top_k=top_k))
+            except Exception:
+                pass
+        return all_results
+    else:
+        # Search across all KBs — use the DocumentChunk collection without kb_id filter
+        from app.weaviate import get_weaviate_client
+        from weaviate.collections.classes.grpc import HybridFusion, MetadataQuery
+
+        client = get_weaviate_client()
+        try:
+            doc_collection = client.collections.get("DocumentChunk")
+        except Exception:
+            return []
+
+        if mode == "keyword":
+            tokenized_query = tokenize(query)
+            response = doc_collection.query.bm25(
+                query=tokenized_query,
+                query_properties=["search_text"],
+                limit=top_k,
+                return_metadata=MetadataQuery(score=True),
+            )
+            return _format_doc_results(response.objects, "keyword")
+        elif mode == "semantic":
+            try:
+                query_vector = get_embedding(query)
+            except Exception:
+                return []
+            response = doc_collection.query.near_vector(
+                near_vector=query_vector,
+                limit=top_k,
+                return_metadata=MetadataQuery(distance=True),
+            )
+            return _format_doc_results(response.objects, "semantic")
+        else:
+            try:
+                query_vector = get_embedding(query)
+            except Exception:
+                return []
+            tokenized_query = tokenize(query)
+            response = doc_collection.query.hybrid(
+                query=tokenized_query,
+                vector=query_vector,
+                alpha=0.5,
+                limit=top_k,
+                fusion_type=HybridFusion.RELATIVE_SCORE,
+                query_properties=["search_text"],
+                return_metadata=MetadataQuery(score=True),
+            )
+            return _format_doc_results(response.objects, "hybrid")
+
+
+def _format_doc_results(objects, match_type: str) -> list[dict]:
+    """Format DocumentChunk search results with unified fields."""
+    results: list[dict] = []
+    for obj in objects:
+        props = obj.properties
+        score = 0.0
+        if hasattr(obj.metadata, "distance") and obj.metadata.distance is not None:
+            score = round(1 - obj.metadata.distance, 4)
+        elif hasattr(obj.metadata, "score") and obj.metadata.score is not None:
+            score = round(obj.metadata.score, 4)
+
+        results.append({
+            "type": "document_chunk",
+            "document_id": str(props.get("document_id", "")),
+            "kb_id": str(props.get("kb_id", "")),
+            "title": props.get("title", ""),
+            "chunk_index": props.get("chunk_index", 0),
+            "content": props.get("content", ""),
+            "score": score,
+            "match_type": match_type,
+        })
+    return results
+
+
+def _merge_results(qa_results: list[dict], doc_results: list[dict], top_k: int) -> list[dict]:
+    """Merge QA and document chunk results, sorted by score descending."""
+    # Add type marker to QA results
+    for r in qa_results:
+        r["type"] = "qa"
+    for r in doc_results:
+        r["type"] = "document_chunk"
+
+    all_results = qa_results + doc_results
+    all_results.sort(key=lambda r: r.get("score", 0), reverse=True)
+    return all_results[:top_k]
 
 
 def _semantic_search(

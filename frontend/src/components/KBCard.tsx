@@ -24,7 +24,9 @@ export default function KBCard({ kb, onEdit, onDelete, onClick }: Props) {
         <p className="kb-card-desc">{kb.description || "暂无描述"}</p>
         <div className="kb-card-meta">
           <span className="kb-card-type">{kb.kb_type === "qa" ? "问答型" : "文档型"}</span>
-          <span className="kb-card-count">{kb.qa_count} 条问答</span>
+          <span className="kb-card-count">
+            {kb.kb_type === "doc" ? `${kb.doc_count} 个文档` : `${kb.qa_count} 条问答`}
+          </span>
         </div>
       </div>
       <div className="kb-card-actions" onClick={(e) => e.stopPropagation()}>

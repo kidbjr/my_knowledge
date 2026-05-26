@@ -28,9 +28,10 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 1440
 
-    # Hardcoded admin credentials (一期简化)
-    ADMIN_USERNAME: str = "admin"
-    ADMIN_PASSWORD: str = "1234"
+    # Storage
+    STORAGE_PATH: str = "./storage"
+
+    FRONTEND_URL: str = "http://localhost:5173"
 
     @property
     def DATABASE_URL(self) -> str:

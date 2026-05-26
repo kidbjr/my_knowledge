@@ -9,11 +9,21 @@ class SearchRequest(BaseModel):
 
 
 class SearchResultItem(BaseModel):
-    qa_pair_id: str
+    type: str  # "qa" | "document_chunk"
     kb_id: str | None = None
     kb_name: str | None = None
-    question: str
-    answer: str
+    score: float
+    match_type: str | None = None
+
+    # QA fields
+    qa_pair_id: str | None = None
+    question: str | None = None
+    answer: str | None = None
     tags: str | None = None
     category: str | None = None
-    score: float
+
+    # Document chunk fields
+    document_id: str | None = None
+    title: str | None = None
+    chunk_index: int | None = None
+    content: str | None = None

@@ -6,10 +6,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
+from app.api.document import router as doc_router
 from app.api.knowledge_base import router as kb_router
 from app.api.qa_pair import router as qa_router
 from app.api.search import router as search_router
+from app.api.user import router as user_router
 from app.core.config import settings
 from app.core.exceptions import MyKnowledgeError
 from app.core.logging import setup_logging
@@ -43,10 +46,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(admin_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(doc_router, prefix="/api/v1")
 app.include_router(kb_router, prefix="/api/v1")
 app.include_router(qa_router, prefix="/api/v1")
 app.include_router(search_router, prefix="/api/v1")
+app.include_router(user_router, prefix="/api/v1")
 
 
 @app.exception_handler(MyKnowledgeError)

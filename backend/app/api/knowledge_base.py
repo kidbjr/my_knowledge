@@ -19,10 +19,12 @@ _require_auth = Depends(get_current_user)
 
 
 def _to_out(kb) -> dict:
-    """ORM 对象转 KnowledgeBaseOut dict，补全 qa_count"""
+    """ORM 对象转 KnowledgeBaseOut dict，补全 qa_count / doc_count"""
     d = KnowledgeBaseOut.model_validate(kb).model_dump(mode="json")
     qa_pairs = getattr(kb, "qa_pairs", None)
+    documents = getattr(kb, "documents", None)
     d["qa_count"] = len(qa_pairs) if qa_pairs else 0
+    d["doc_count"] = len(documents) if documents else 0
     return d
 
 

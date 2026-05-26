@@ -1,9 +1,26 @@
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  has_password: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LoginRequest {
-  username: string;
+  email: string;
   password: string;
 }
 
-export interface TokenResponse {
+export interface RegisterRequest {
+  email: string;
+  display_name: string;
+  password: string;
+}
+
+export interface LoginResponse {
   access_token: string;
   token_type: string;
 }
@@ -24,6 +41,7 @@ export interface KnowledgeBase {
   created_at: string;
   updated_at: string;
   qa_count: number;
+  doc_count: number;
 }
 
 export interface KnowledgeBaseCreate {
@@ -77,14 +95,24 @@ export interface BatchImportResult {
 }
 
 export interface SearchResultItem {
-  qa_pair_id: string;
+  type?: string; // "qa" | "document_chunk"
   kb_id?: string;
   kb_name?: string;
-  question: string;
-  answer: string;
-  tags: string | null;
-  category: string | null;
   score: number;
+  match_type?: string;
+
+  // QA fields
+  qa_pair_id?: string;
+  question?: string;
+  answer?: string;
+  tags?: string | null;
+  category?: string | null;
+
+  // Document chunk fields
+  document_id?: string;
+  title?: string;
+  chunk_index?: number;
+  content?: string;
 }
 
 export interface SearchRequest {

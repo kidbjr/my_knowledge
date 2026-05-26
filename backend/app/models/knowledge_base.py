@@ -33,3 +33,6 @@ class KnowledgeBase(Base):
     qa_pairs: Mapped[list["QAPair"]] = relationship(
         "QAPair", back_populates="knowledge_base", cascade="all, delete-orphan"
     )
+    documents: Mapped[list["Document"]] = relationship(
+        "Document", back_populates="knowledge_base", cascade="all, delete-orphan"
+    )

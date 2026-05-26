@@ -7,10 +7,14 @@ import {
   updateQAPair,
   deleteQAPair,
 } from "../api/qaPair";
+import { listDocuments, uploadDocument, deleteDocument, reprocessDocument } from "../api/documents";
 import type { KnowledgeBase, QAPair, QAPairCreate, SearchResultItem } from "../types";
+import type { Document } from "../types/document";
 import { highlight } from "../utils/highlight";
 import QAPairForm from "../components/QAPairForm";
 import BatchImport from "../components/BatchImport";
+import DocumentList from "../components/DocumentList";
+import DocumentUpload from "../components/DocumentUpload";
 import SearchBar from "../components/SearchBar";
 import SearchResults from "../components/SearchResults";
 import { searchKB } from "../api/search";
@@ -20,23 +24,33 @@ export default function KBDetail() {
   const navigate = useNavigate();
 
   const [kb, setKb] = useState<KnowledgeBase | null>(null);
+  const isDoc = kb?.kb_type === "doc";
+
+  // QA state
   const [qaPairs, setQaPairs] = useState<QAPair[]>([]);
   const [qaTotal, setQaTotal] = useState(0);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [qasLoading, setQasLoading] = useState(false);
+
+  // Document state
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [docTotal, setDocTotal] = useState(0);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // 搜索 & 分页
+  // Search & pagination
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
-  // 表单状态: null=列表, "create"=新增, QAPair=编辑
+  // QA form state
   const [editTarget, setEditTarget] = useState<QAPair | null | "create">(null);
   const [showImport, setShowImport] = useState(false);
 
-  // 向量检索状态
+  // Vector search state
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchQueryText, setSearchQueryText] = useState("");
@@ -70,17 +84,48 @@ export default function KBDetail() {
     }
   }, [id, searchQuery, page]);
 
-  // 首次加载：KB + QA 一起取
+  const fetchDocs = useCallback(async () => {
+    if (!id) return;
+    setDocsLoading(true);
+    try {
+      const data = await listDocuments(id, {
+        skip: (page - 1) * pageSize,
+        limit: pageSize,
+      });
+      setDocuments(data.items);
+      setDocTotal(data.total);
+    } catch {
+      // ignore
+    } finally {
+      setDocsLoading(false);
+    }
+  }, [id, page]);
+
+  // Initial load: KB + data based on type
   useEffect(() => {
     if (!id) return;
-    Promise.all([fetchKB(), fetchQAs()]).finally(() => setInitialLoading(false));
+    fetchKB().finally(() => setInitialLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // 搜索/翻页时只刷新 QA 列表
+  // After kb is loaded, fetch the right data
   useEffect(() => {
-    if (!initialLoading) {
+    if (!kb) return;
+    if (kb.kb_type === "doc") {
+      fetchDocs();
+    } else {
       fetchQAs();
+    }
+  }, [kb, fetchQAs, fetchDocs]);
+
+  // Search/pagination refresh
+  useEffect(() => {
+    if (!initialLoading && kb) {
+      if (kb.kb_type === "doc") {
+        fetchDocs();
+      } else {
+        fetchQAs();
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery, page]);
@@ -105,6 +150,7 @@ export default function KBDetail() {
     }
   };
 
+  // QA handlers
   const handleSave = async (data: QAPairCreate, qaId?: string) => {
     if (!id) return;
     if (qaId) {
@@ -113,7 +159,6 @@ export default function KBDetail() {
       await createQAPair(id, data);
     }
     setEditTarget(null);
-    // 刷新 KB（更新 qa_count）和 QA 列表
     await fetchKB();
     await fetchQAs();
   };
@@ -123,6 +168,34 @@ export default function KBDetail() {
     await deleteQAPair(id, qa.id);
     await fetchKB();
     await fetchQAs();
+  };
+
+  // Document handlers
+  const handleUpload = async (file: File) => {
+    if (!id) return;
+    setUploading(true);
+    try {
+      await uploadDocument(id, file);
+      await fetchDocs();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: Document) => {
+    if (!id || !confirm(`确定要删除文档"${doc.title}"吗？`)) return;
+    await deleteDocument(id, doc.id);
+    await fetchDocs();
+  };
+
+  const handleReprocess = async (doc: Document) => {
+    if (!id || !confirm(`确定要重新处理文档"${doc.title}"吗？`)) return;
+    try {
+      await reprocessDocument(id, doc.id);
+      await fetchDocs();
+    } catch {
+      alert("重新处理失败");
+    }
   };
 
   const handleSearch = async (query: string, mode: "semantic" | "keyword" | "hybrid") => {
@@ -159,7 +232,7 @@ export default function KBDetail() {
     );
   }
 
-  const totalPages = Math.ceil(qaTotal / pageSize);
+  const totalPages = Math.ceil((isDoc ? docTotal : qaTotal) / pageSize);
 
   return (
     <div className="detail-container">
@@ -178,13 +251,15 @@ export default function KBDetail() {
           <button className="btn-danger-outline" onClick={handleDeleteKB}>
             删除
           </button>
-          <button
-            className="btn-cancel"
-            onClick={handleReindex}
-            disabled={reindexLoading}
-          >
-            {reindexLoading ? "重建中..." : "重建索引"}
-          </button>
+          {!isDoc && (
+            <button
+              className="btn-cancel"
+              onClick={handleReindex}
+              disabled={reindexLoading}
+            >
+              {reindexLoading ? "重建中..." : "重建索引"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -206,39 +281,40 @@ export default function KBDetail() {
         <div className="kb-detail-meta">
           <span>类型: {kb.kb_type === "qa" ? "问答型" : "文档型"}</span>
           <span>状态: {kb.status === "active" ? "启用" : "归档"}</span>
-          <span>问答对: {kb.qa_count} 条</span>
+          <span>{isDoc ? `文档: ${docTotal} 个` : `问答对: ${kb.qa_count} 条`}</span>
           <span>
             创建时间: {new Date(kb.created_at).toLocaleDateString("zh-CN")}
           </span>
         </div>
       </div>
 
-      {/* QA Pairs Section */}
+      {/* Content Section */}
       <div className="qa-section">
         <div className="qa-toolbar">
-          <h3>问答对列表 ({qaTotal})</h3>
+          <h3>{isDoc ? `文档列表 (${docTotal})` : `问答对列表 (${qaTotal})`}</h3>
           <div className="qa-toolbar-actions">
-            <form
-              className="qa-search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSearchQuery(searchInput.trim());
-                setPage(1);
-              }}
-            >
-              <input
-                type="text"
-                placeholder="搜索问题..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-              <button type="submit" className="btn-primary" style={{ padding: "6px 14px", fontSize: 13 }}>
-                搜索
-              </button>
-            </form>
+            {!isDoc && (
+              <form
+                className="qa-search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setSearchQuery(searchInput.trim());
+                  setPage(1);
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="搜索问题..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+                <button type="submit" className="btn-primary" style={{ padding: "6px 14px", fontSize: 13 }}>
+                  搜索
+                </button>
+              </form>
+            )}
             <button
               className={`btn-primary ${showSearch ? "" : "btn-cancel"}`}
-              style={showSearch ? {} : undefined}
               onClick={() => {
                 setShowSearch(!showSearch);
                 if (showSearch) {
@@ -249,18 +325,24 @@ export default function KBDetail() {
             >
               {showSearch ? "关闭检索" : "向量检索"}
             </button>
-            <button
-              className="btn-primary"
-              onClick={() => setEditTarget("create")}
-            >
-              + 新增
-            </button>
-            <button
-              className="btn-cancel"
-              onClick={() => setShowImport(true)}
-            >
-              批量导入
-            </button>
+            {isDoc ? (
+              <DocumentUpload onUpload={handleUpload} uploading={uploading} />
+            ) : (
+              <>
+                <button
+                  className="btn-primary"
+                  onClick={() => setEditTarget("create")}
+                >
+                  + 新增
+                </button>
+                <button
+                  className="btn-cancel"
+                  onClick={() => setShowImport(true)}
+                >
+                  批量导入
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -269,7 +351,7 @@ export default function KBDetail() {
           <>
             <SearchBar
               onSearch={handleSearch}
-              placeholder="输入问题，语义/关键字检索匹配的问答对..."
+              placeholder={isDoc ? "搜索文档内容..." : "输入问题，语义/关键字检索匹配的问答对..."}
             />
             {searchResults !== null && (
               <SearchResults
@@ -281,7 +363,7 @@ export default function KBDetail() {
           </>
         )}
 
-        {/* Edit Form (modal) */}
+        {/* QA Form (modal) */}
         {editTarget && (
           <div className="modal-overlay" onClick={() => setEditTarget(null)}>
             <div className="modal-content modal-content-wide" onClick={(e) => e.stopPropagation()}>
@@ -294,80 +376,91 @@ export default function KBDetail() {
           </div>
         )}
 
-        {/* QA List — hide when search results are shown */}
+        {/* Content list — hide when search results are shown */}
         {searchResults === null && (
           <>
-            {qasLoading ? (
-              <p className="qa-loading">搜索中...</p>
-            ) : qaPairs.length === 0 ? (
-              <p className="home-empty">
-                {searchQuery ? "没有匹配的问答对" : "暂无问答对，点击上方按钮添加"}
-              </p>
+            {isDoc ? (
+              <DocumentList
+                documents={documents}
+                loading={docsLoading}
+                onDelete={handleDeleteDoc}
+                onReprocess={handleReprocess}
+              />
             ) : (
               <>
-                <div className="qa-list">
-                  {qaPairs.map((qa) => (
-                    <div key={qa.id} className="qa-item">
-                      <div className="qa-item-body">
-                        <div className="qa-item-q">
-                          <span className="qa-label">Q</span>
-                          <span>{searchQuery ? highlight(qa.question, searchQuery) : qa.question}</span>
-                        </div>
-                        <div className="qa-item-a">
-                          <span className="qa-label qa-label-a">A</span>
-                          <span>{searchQuery ? highlight(qa.answer, searchQuery) : qa.answer}</span>
-                        </div>
-                        {(qa.category || qa.tags) && (
-                          <div className="qa-item-meta">
-                            {qa.category && (
-                              <span className="qa-item-category">
-                                {qa.category}
-                              </span>
-                            )}
-                            {qa.tags && (
-                              <span className="qa-item-tags">{qa.tags}</span>
+                {qasLoading ? (
+                  <p className="qa-loading">加载中...</p>
+                ) : qaPairs.length === 0 ? (
+                  <p className="home-empty">
+                    {searchQuery ? "没有匹配的问答对" : "暂无问答对，点击上方按钮添加"}
+                  </p>
+                ) : (
+                  <>
+                    <div className="qa-list">
+                      {qaPairs.map((qa) => (
+                        <div key={qa.id} className="qa-item">
+                          <div className="qa-item-body">
+                            <div className="qa-item-q">
+                              <span className="qa-label">Q</span>
+                              <span>{searchQuery ? highlight(qa.question, searchQuery) : qa.question}</span>
+                            </div>
+                            <div className="qa-item-a">
+                              <span className="qa-label qa-label-a">A</span>
+                              <span>{searchQuery ? highlight(qa.answer, searchQuery) : qa.answer}</span>
+                            </div>
+                            {(qa.category || qa.tags) && (
+                              <div className="qa-item-meta">
+                                {qa.category && (
+                                  <span className="qa-item-category">
+                                    {qa.category}
+                                  </span>
+                                )}
+                                {qa.tags && (
+                                  <span className="qa-item-tags">{qa.tags}</span>
+                                )}
+                              </div>
                             )}
                           </div>
-                        )}
-                      </div>
-                      <div className="qa-item-actions">
-                        <button
-                          className="btn-icon"
-                          title="编辑"
-                          onClick={() => setEditTarget(qa)}
-                        >
-                          &#9998;
-                        </button>
-                        <button
-                          className="btn-icon btn-danger"
-                          title="删除"
-                          onClick={() => handleDelete(qa)}
-                        >
-                          &#10005;
-                        </button>
-                      </div>
+                          <div className="qa-item-actions">
+                            <button
+                              className="btn-icon"
+                              title="编辑"
+                              onClick={() => setEditTarget(qa)}
+                            >
+                              &#9998;
+                            </button>
+                            <button
+                              className="btn-icon btn-danger"
+                              title="删除"
+                              onClick={() => handleDelete(qa)}
+                            >
+                              &#10005;
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
 
-                {totalPages > 1 && (
-                  <div className="pagination">
-                    <button
-                      disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
-                    >
-                      上一页
-                    </button>
-                    <span>
-                      {page} / {totalPages}
-                    </span>
-                    <button
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
-                    >
-                      下一页
-                    </button>
-                  </div>
+                    {totalPages > 1 && (
+                      <div className="pagination">
+                        <button
+                          disabled={page <= 1}
+                          onClick={() => setPage(page - 1)}
+                        >
+                          上一页
+                        </button>
+                        <span>
+                          {page} / {totalPages}
+                        </span>
+                        <button
+                          disabled={page >= totalPages}
+                          onClick={() => setPage(page + 1)}
+                        >
+                          下一页
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}

@@ -28,5 +28,6 @@ class KnowledgeBaseOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     qa_count: int = 0
+    doc_count: int = 0
 
     model_config = {"from_attributes": True}

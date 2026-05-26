@@ -2,9 +2,13 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./stores/auth";
 import AuthGuard from "./components/AuthGuard";
 import Login from "./pages/Login";
+import Register from "./pages/Register";
+import SetupPassword from "./pages/SetupPassword";
 import Home from "./pages/Home";
 import KBForm from "./pages/KBForm";
 import KBDetail from "./pages/KBDetail";
+import Profile from "./pages/Profile";
+import AdminSettings from "./pages/AdminSettings";
 
 export default function App() {
   return (
@@ -12,6 +16,15 @@ export default function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route
+            path="/setup-password"
+            element={
+              <AuthGuard>
+                <SetupPassword />
+              </AuthGuard>
+            }
+          />
           <Route
             path="/"
             element={
@@ -41,6 +54,22 @@ export default function App() {
             element={
               <AuthGuard>
                 <KBForm mode="edit" />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <AuthGuard>
+                <Profile />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <AuthGuard>
+                <AdminSettings />
               </AuthGuard>
             }
           />

@@ -5,12 +5,19 @@ interface Props {
   items: SearchResultItem[];
   query: string;
   loading?: boolean;
-  showKbName?: boolean; // global search shows KB name grouping
+  showKbName?: boolean;
 }
 
 function truncate(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + "...";
+}
+
+function itemKey(item: SearchResultItem): string {
+  if (item.type === "document_chunk") {
+    return `${item.document_id}-${item.chunk_index}`;
+  }
+  return item.qa_pair_id || "";
 }
 
 export default function SearchResults({ items, query, loading, showKbName }: Props) {
@@ -22,7 +29,6 @@ export default function SearchResults({ items, query, loading, showKbName }: Pro
     return <p className="home-empty">未找到匹配结果</p>;
   }
 
-  // Group by kb_name for global search
   const grouped: Record<string, SearchResultItem[]> = {};
   if (showKbName) {
     for (const item of items) {
@@ -32,29 +38,55 @@ export default function SearchResults({ items, query, loading, showKbName }: Pro
     }
   }
 
-  const renderItem = (item: SearchResultItem) => (
-    <div key={item.qa_pair_id} className="search-result-item">
-      <div className="search-result-q">
-        <span className="qa-label">Q</span>
-        <span>{highlight(item.question, query)}</span>
-      </div>
-      <div className="search-result-a">
-        <span className="qa-label qa-label-a">A</span>
-        <span>{highlight(truncate(item.answer, 200), query)}</span>
-      </div>
-      <div className="search-result-footer">
-        {(item.category || item.tags) && (
-          <span className="search-result-meta">
-            {item.category && <span className="qa-item-category">{item.category}</span>}
-            {item.tags && <span className="qa-item-tags">{item.tags}</span>}
-          </span>
+  const renderItem = (item: SearchResultItem) => {
+    const isDoc = item.type === "document_chunk";
+    return (
+      <div key={itemKey(item)} className="search-result-item">
+        {isDoc ? (
+          <>
+            <div className="search-result-q">
+              <span className="qa-label doc-label">DOC</span>
+              <span>{highlight(item.title || "未命名文档", query)}</span>
+              {item.chunk_index !== undefined && (
+                <span className="chunk-badge">#{item.chunk_index + 1}</span>
+              )}
+            </div>
+            <div className="search-result-a">
+              <span>{highlight(truncate(item.content || "", 200), query)}</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="search-result-q">
+              <span className="qa-label">Q</span>
+              <span>{highlight(item.question || "", query)}</span>
+            </div>
+            <div className="search-result-a">
+              <span className="qa-label qa-label-a">A</span>
+              <span>{highlight(truncate(item.answer || "", 200), query)}</span>
+            </div>
+          </>
         )}
-        <span className="search-result-score">
-          相关度: {(item.score * 100).toFixed(1)}%
-        </span>
+        <div className="search-result-footer">
+          {isDoc ? (
+            <span className="search-result-meta">
+              <span className="qa-item-category">文档块</span>
+            </span>
+          ) : (
+            (item.category || item.tags) && (
+              <span className="search-result-meta">
+                {item.category && <span className="qa-item-category">{item.category}</span>}
+                {item.tags && <span className="qa-item-tags">{item.tags}</span>}
+              </span>
+            )
+          )}
+          <span className="search-result-score">
+            相关度: {(item.score * 100).toFixed(1)}%
+          </span>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   if (showKbName && Object.keys(grouped).length > 0) {
     return (

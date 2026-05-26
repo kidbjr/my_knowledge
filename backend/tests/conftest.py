@@ -52,8 +52,14 @@ def client(session: Session) -> TestClient:
 # ===== Auth helper =====
 
 @pytest.fixture(scope="function")
-def auth_headers(client: TestClient) -> dict:
-    resp = client.post("/api/v1/auth/login", json={"username": "admin", "password": "1234"})
+def auth_headers(client: TestClient, session: Session) -> dict:
+    from app.models.user import User
+    from app.services.user_service import create_first_admin
+
+    existing = session.query(User).filter_by(email="admin@test.com").first()
+    if not existing:
+        create_first_admin(session, email="admin@test.com", display_name="Admin", password="123456")
+    resp = client.post("/api/v1/auth/login", json={"email": "admin@test.com", "password": "123456"})
     data = resp.json()
     token = data["data"]["access_token"]
     return {"Authorization": f"Bearer {token}"}
